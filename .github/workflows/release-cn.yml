@@ -1,0 +1,67 @@
+# Fork-only release workflow for customised builds (cn-v* tags).
+# Upstream's build.yml skips its release job on forks, so upstream v* tags
+# mirrored by scripts/sync-upstream.sh never publish releases here.
+# Build steps mirror build.yml; keep them in sync when upstream changes it.
+name: release-cn
+
+on:
+  push:
+    tags: ["cn-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build the DLL
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p ghst-trainer
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/ghst_trainer.dll package/ghst-trainer.dll
+          Copy-Item README.md, LICENSE, NOTICE.md, ghst-trainer.example.ini, ghst-trainer-vehicles.example.txt package/
+          Get-FileHash package/ghst-trainer.dll -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghst-trainer-cn
+          path: package/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/cn-v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghst-trainer-cn
+          path: package
+
+      - name: Attach the DLL to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd package
+          zip -r "../ghst-trainer-${GITHUB_REF_NAME}.zip" .
+          cd ..
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "GHST Trainer CN $GITHUB_REF_NAME" --generate-notes \
+            package/ghst-trainer.dll "ghst-trainer-${GITHUB_REF_NAME}.zip"
