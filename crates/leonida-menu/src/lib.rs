@@ -31,6 +31,7 @@ pub mod font;
 pub mod gdi;
 #[cfg(windows)]
 mod gdiplus;
+pub mod i18n;
 pub mod input;
 pub mod kit;
 pub mod knobs;

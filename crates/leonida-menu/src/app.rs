@@ -299,7 +299,7 @@ impl App {
         }
         let anim = self.anim_now(&view, now, motion);
         let started = Instant::now();
-        let layers = paint_with(&view, self.fonts.as_ref()?, &anim);
+        let layers = paint_with(&crate::i18n::localize(&view), self.fonts.as_ref()?, &anim);
         if started.elapsed() >= Duration::from_millis(6) {
             knobs::PAINT_SLOW.store(true, std::sync::atomic::Ordering::Relaxed);
         }

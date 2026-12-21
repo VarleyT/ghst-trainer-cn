@@ -435,9 +435,9 @@ impl Canvas {
             }
             first = false;
             if shadow {
-                self.blit_glyph(g, pen, y + 1, T.shadow, clip);
+                self.blit_glyph(&g, pen, y + 1, T.shadow, clip);
             }
-            self.blit_glyph(g, pen, y, colour, clip);
+            self.blit_glyph(&g, pen, y, colour, clip);
             pen += g.advance;
         }
     }
@@ -480,23 +480,43 @@ fn scale_alpha(c: Colour, factor: f32) -> Colour {
 }
 
 /// `text` broken into lines no wider than `width`.
+///
+/// Chinese has no spaces between words, so a line may be broken between any two
+/// characters; a run of Latin is only broken when it is wider than a line on its own,
+/// and then at the last space when there is one.
 fn wrap(atlas: &Atlas, text: &str, width: i32) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        let candidate = if line.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{line} {word}")
-        };
-        if atlas.measure(&candidate) > width && !line.is_empty() {
-            lines.push(std::mem::replace(&mut line, word.to_owned()));
-        } else {
-            line = candidate;
+    let mut line: Vec<char> = Vec::new();
+    let mut w = 0i32;
+    for c in text.chars() {
+        if c == '\n' {
+            lines.push(line.iter().collect::<String>().trim_end().to_owned());
+            line.clear();
+            w = 0;
+            continue;
         }
+        if c == ' ' && line.is_empty() {
+            continue;
+        }
+        let cw = atlas.advance(c);
+        if w + cw > width && !line.is_empty() {
+            let mut cut = line.len();
+            if c.is_ascii_alphanumeric()
+                && let Some(sp) = line.iter().rposition(|&ch| ch == ' ')
+                && sp + 1 < line.len()
+            {
+                cut = sp;
+            }
+            let rest: Vec<char> = line.split_off(cut);
+            lines.push(line.iter().collect::<String>().trim_end().to_owned());
+            line = rest.into_iter().skip_while(|&ch| ch == ' ').collect();
+            w = line.iter().map(|&ch| atlas.advance(ch)).sum();
+        }
+        line.push(c);
+        w += cw;
     }
     if !line.is_empty() {
-        lines.push(line);
+        lines.push(line.into_iter().collect());
     }
     lines
 }
@@ -729,7 +749,7 @@ fn draw_preview(
         None => {
             c.rrect_fill(wx, wy, ww, wh, f(8.0), fade(T.ink_deep, 0.6));
             c.rrect_outline(wx, wy, ww, wh, f(8.0), one, fade(T.edge, 0.9));
-            let title = "No picture";
+            let title = crate::i18n::tr_static("No picture");
             let path = trunc(&fonts.help, &crate::picture::shown_path(pv.kind, &pv.key), (ww - f(24.0)) as i32);
             let th = cap_top(&fonts.bold);
             let ph = cap_top(&fonts.help);
@@ -888,7 +908,7 @@ fn draw_chrome(
     }
 
     // Status chip.
-    let status = if view.ready { "Ready" } else { "Starting" };
+    let status = crate::i18n::tr_static(if view.ready { "Ready" } else { "Starting" });
     let col = if view.ready {
         T.ecto
     } else {
@@ -949,7 +969,7 @@ fn draw_chrome(
         } else {
             T.fog
         };
-        icon(c, tab_icon(tab.name), cx, y_tabs + f(25.0), col, s);
+        icon(c, tab_icon(crate::i18n::original(tab.name)), cx, y_tabs + f(25.0), col, s);
         star(c, tab.badge, cx + f(16.0), y_tabs + f(12.0), f(4.0));
     }
 
@@ -1251,7 +1271,7 @@ fn draw_search(
     let tx = (fx + f(40.0)).round() as i32;
     let ty = (fy + f(23.0)).round() as i32;
     if sv.query.is_empty() {
-        let hint = format!("Type to search {} {}", sv.total, sv.noun);
+        let hint = crate::i18n::tr(&format!("Type to search {} {}", sv.total, sv.noun)).into_owned();
         c.text(
             &fonts.body,
             tx + f(4.0).round() as i32,
@@ -1319,7 +1339,7 @@ fn draw_empty(
     let noun = noun.trim_end_matches('s');
     let title = {
         let inner = trunc(&fonts.body, q, f(200.0) as i32);
-        format!("No {noun} matches \"{inner}\"")
+        crate::i18n::tr(&format!("No {noun} matches \"{inner}\"")).into_owned()
     };
     let tw = fonts.body.measure(&title);
     c.text(
@@ -1332,7 +1352,7 @@ fn draw_empty(
         None,
         0,
     );
-    let sub = "Check the spelling, or clear the search.";
+    let sub = crate::i18n::tr_static("Check the spelling, or clear the search.");
     let sw = fonts.help.measure(sub);
     c.text(
         &fonts.help,
@@ -1344,7 +1364,7 @@ fn draw_empty(
         None,
         0,
     );
-    let chip = "Clear search";
+    let chip = crate::i18n::tr_static("Clear search");
     let cw = fonts.bold.measure(chip) as f32 + f(28.0);
     c.rrect_outline(
         cx - cw / 2.0,
@@ -2091,6 +2111,7 @@ fn draw_hints(
 }
 
 fn label_hint(c: &mut Canvas, fonts: &Fonts, x: f32, cy: f32, text: &str, s: f32) -> f32 {
+    let text = &*crate::i18n::tr(text);
     let w = fonts.bold.measure(text);
     c.text(
         &fonts.bold,
@@ -2361,7 +2382,7 @@ pub fn paint_speedo(fonts: &Fonts, number: &str) -> (u32, u32, Vec<u8>) {
     }
     let cap_top = |atlas: &Atlas| atlas.glyph('P').map_or(atlas.ascent, |g| g.top);
     let label_y = (by + (head - f(T.caption_px)) / 2.0) as i32 + cap_top(&fonts.bold) - one as i32;
-    c.text(&fonts.bold, (bx + f(16.0)) as i32, label_y, "SPEED", T.mist, true, None, 0);
+    c.text(&fonts.bold, (bx + f(16.0)) as i32, label_y, crate::i18n::tr_static("SPEED"), T.mist, true, None, 0);
     let unit = "MPH";
     let uw = fonts.bold.measure(unit);
     c.text(&fonts.bold, (bx + bw - f(16.0)) as i32 - uw, label_y, unit, T.mist, true, None, 0);
