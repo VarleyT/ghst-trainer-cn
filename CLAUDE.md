@@ -92,4 +92,3 @@ git push origin main
 - `build.yml` 只打了一处补丁：`release` 作业加 `!github.event.repository.fork` 条件，避免同步上游 `v*` 标签时在 Fork 上发布原版 Release。同步上游若此处冲突，保留该条件并合入上游其他改动。
 - `release-cn.yml` 的构建步骤复制自 `build.yml`；上游修改 `build.yml` 构建步骤（工具链、打包文件等）时，需同步更新 `release-cn.yml`。
 - 定制代码必须通过 `cargo test` 和 `cargo clippy --workspace --all-targets -- -D warnings`，否则 CI 失败。
-- Fork 默认禁用 Actions，需要在 GitHub 仓库 Actions 页面手动启用。
